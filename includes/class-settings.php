@@ -25,6 +25,11 @@ class VPConn_Settings {
 		if ( ! str_ends_with( $hook, 'page_vozcaster-audio' ) && ! str_ends_with( $hook, 'page_vozcaster-episodes' ) ) {
 			return;
 		}
+		self::enqueue_picker();
+	}
+
+	/** Media picker script used by the Audio and Episodes forms (and the Guided setup steps that embed them). */
+	public static function enqueue_picker(): void {
 		wp_enqueue_media();
 		wp_enqueue_script(
 			'vpconn-admin',
@@ -41,6 +46,7 @@ class VPConn_Settings {
 				'selectOutro' => __( 'Select outro audio', 'connector-for-vozcaster' ),
 				'selectSeparator' => __( 'Select separator sound', 'connector-for-vozcaster' ),
 				'selectStyle' => __( 'Select the style reference image', 'connector-for-vozcaster' ),
+				'selectFace'  => __( 'Select a photo of the face', 'connector-for-vozcaster' ),
 				'select'      => __( 'Select', 'connector-for-vozcaster' ),
 			]
 		);
@@ -135,10 +141,44 @@ class VPConn_Settings {
 				wp_safe_redirect( add_query_arg( [ 'vpconn_msg' => 'image_style_saved' ], self::back_url() ) );
 				exit;
 
+			case 'save_characters':
+				$rows  = isset( $_POST['characters'] ) && is_array( $_POST['characters'] ) ? wp_unslash( $_POST['characters'] ) : []; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- each field is sanitized in VPConn_Characters::save().
+				$list  = [];
+				foreach ( $rows as $row ) {
+					if ( ! is_array( $row ) || ! empty( $row['remove'] ) ) {
+						continue;
+					}
+					$name     = sanitize_text_field( (string) ( $row['name'] ?? '' ) );
+					$image_id = absint( $row['image_id'] ?? 0 );
+					if ( '' === $name && ! $image_id ) {
+						continue; // The empty "new character" row.
+					}
+					$list[] = [
+						'id'       => sanitize_key( (string) ( $row['id'] ?? '' ) ),
+						'name'     => $name,
+						'image_id' => $image_id,
+					];
+				}
+				$saved = VPConn_Characters::save( $list );
+				if ( is_wp_error( $saved ) ) {
+					wp_safe_redirect(
+						add_query_arg(
+							[
+								'vpconn_msg' => 'characters_err',
+								'vpconn_err' => rawurlencode( $saved->get_error_message() ),
+							],
+							self::back_url( true )
+						)
+					);
+					exit;
+				}
+				wp_safe_redirect( add_query_arg( [ 'vpconn_msg' => 'characters_saved' ], self::back_url() ) );
+				exit;
+
 			case 'save_title_config':
 				$template = VPConn_API::sanitize_title_template( sanitize_text_field( wp_unslash( $_POST['title_template'] ?? '' ) ) );
 				if ( null === $template ) {
-					wp_safe_redirect( add_query_arg( [ 'vpconn_msg' => 'title_template_err' ], self::back_url() ) );
+					wp_safe_redirect( add_query_arg( [ 'vpconn_msg' => 'title_template_err' ], self::back_url( true ) ) );
 					exit;
 				}
 				update_option( 'vpconn_title_template', $template );
@@ -170,12 +210,12 @@ class VPConn_Settings {
 				update_option( 'vpconn_intro_duck_start',  max( 0, $duck_start ) );
 				update_option( 'vpconn_intro_duck_volume', min( 100, max( 1, $duck_vol ) ) );
 				if ( '' === $fade_end ) {
-					delete_option( 'vpconn_intro_fade_end' );
+					VPConn_Feed_Scope::delete( 'vpconn_intro_fade_end' );
 				} else {
 					update_option( 'vpconn_intro_fade_end', max( $duck_start + 1, $fade_end ) );
 				}
 				if ( '' === $knee_delay || $knee_delay <= 0 ) {
-					delete_option( 'vpconn_intro_knee_time' );
+					VPConn_Feed_Scope::delete( 'vpconn_intro_knee_time' );
 				} else {
 					// Guardar como segundo absoluto: duck_start + knee_delay
 					update_option( 'vpconn_intro_knee_time', $duck_start + $knee_delay );
@@ -318,6 +358,14 @@ class VPConn_Settings {
 				}
 				exit;
 
+			case 'use_main_settings':
+				$feed = VPConn_Feed_Scope::current();
+				if ( null !== $feed ) {
+					VPConn_Feed_Scope::reset( $feed );
+				}
+				wp_safe_redirect( add_query_arg( [ 'vpconn_msg' => 'main_settings_restored' ], self::back_url() ) );
+				exit;
+
 			case 'clear_log':
 				update_option( self::OPTION_LOG, [] );
 				wp_safe_redirect( add_query_arg( [ 'vpconn_msg' => 'log_cleared' ], self::back_url() ) );
@@ -358,14 +406,17 @@ class VPConn_Settings {
 			'separator_upload_err'   => __( 'Error uploading the separator sound. Please make sure it is a valid audio file.', 'connector-for-vozcaster' ),
 			'log_cleared'            => __( 'Episode history cleared.', 'connector-for-vozcaster' ),
 			'mix_config_saved'       => __( 'Mix settings saved.', 'connector-for-vozcaster' ),
+			'main_settings_restored' => __( 'This podcast uses the main podcast settings again.', 'connector-for-vozcaster' ),
 			'title_config_saved'     => __( 'Title settings saved.', 'connector-for-vozcaster' ),
 			'post_footer_saved'      => __( 'Post footer saved.', 'connector-for-vozcaster' ),
 			'image_style_saved'      => __( 'Image style saved.', 'connector-for-vozcaster' ),
+			'characters_saved'       => __( 'Characters saved.', 'connector-for-vozcaster' ),
+			'characters_err'         => __( 'The characters were not saved.', 'connector-for-vozcaster' ),
 			'writing_style_saved'    => __( 'Writing style saved.', 'connector-for-vozcaster' ),
 			'title_template_err'     => __( 'The title pattern must include {title}, where the episode title goes. Nothing was saved.', 'connector-for-vozcaster' ),
 		];
 
-		$errors = [ 'intro_upload_err', 'outro_upload_err', 'separator_upload_err', 'title_template_err' ];
+		$errors = [ 'intro_upload_err', 'outro_upload_err', 'separator_upload_err', 'title_template_err', 'characters_err' ];
 		if ( in_array( $msg, $errors, true ) && isset( $messages[ $msg ] ) ) {
 			// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only notice detail after a nonce-verified redirect.
 			$detail = ! empty( $_GET['vpconn_err'] ) ? ' — ' . esc_html( rawurldecode( sanitize_text_field( wp_unslash( $_GET['vpconn_err'] ) ) ) ) : '';
@@ -423,77 +474,65 @@ class VPConn_Settings {
 	 * Where a settings form goes back to after saving: the page it was sent
 	 * from, without the previous notice parameters.
 	 */
-	private static function back_url(): string {
+	private static function back_url( bool $stay = false ): string {
 		// Forms post to the page itself (action=""), so the page slug is in the
 		// request URL. wp_get_referer() can't be used: it returns false when the
 		// referer equals the current URL, which is always the case here.
 		// Only called from handle_actions(), after check_admin_referer().
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
 		$page = sanitize_key( wp_unslash( $_GET['page'] ?? '' ) );
+		// Saved from the Guided setup assistant: go to its next step, or stay on
+		// the current one for the forms that do not advance (uploads, deletions…).
+		if ( VPConn_Assistant::PAGE_SLUG === $page ) {
+			return VPConn_Guided_Setup::return_url( $stay );
+		}
 		$tab  = str_starts_with( $page, 'vozcaster-' ) ? substr( $page, strlen( 'vozcaster-' ) ) : '';
-		return self::get_page_url( array_key_exists( $tab, self::get_page_titles() ) ? $tab : 'episodes' );
+		$url  = self::get_page_url( array_key_exists( $tab, self::get_page_titles() ) ? $tab : 'episodes' );
+		// Back to the podcast whose settings were saved.
+		$feed = VPConn_Feed_Scope::current();
+		return null !== $feed ? add_query_arg( 'vpconn_feed', $feed, $url ) : $url;
 	}
 
-	private function render_page( string $tab ): void {
-		if ( ! current_user_can( 'manage_options' ) ) {
+	/** Hidden field that sends the user to the next assistant step after saving. */
+	public static function next_field( ?array $ctx ): void {
+		if ( $ctx ) {
+			echo '<input type="hidden" name="vpconn_next" value="' . esc_url( $ctx['next'] ) . '">';
+		}
+	}
+
+	/** Submit button of a settings form; in the assistant it is "Save and continue" plus "Keep as is". */
+	public static function save_button( string $label, ?array $ctx ): void {
+		if ( ! $ctx ) {
+			echo '<p><button type="submit" class="button button-primary">' . esc_html( $label ) . '</button></p>';
 			return;
 		}
+		echo '<p class="vpconn-gs-actions"><button type="submit" class="button button-primary">' . esc_html__( 'Save and continue', 'connector-for-vozcaster' ) . '</button> <a class="button" href="' . esc_url( $ctx['next'] ) . '">' . esc_html__( 'Keep as is', 'connector-for-vozcaster' ) . '</a></p>';
+	}
 
-		$role_names      = wp_roles()->get_names();
-		$connected_ids   = VPConn_Auth::get_connected_user_ids();
-		$notice_enabled  = VPConn_AI_Notice::is_enabled();
-		$notice_text     = VPConn_AI_Notice::get_custom_text();
-		$notice_position = VPConn_AI_Notice::get_position();
-		$credit_enabled  = VPConn_AI_Notice::is_credit_enabled();
-		$intro           = VPConn_Media::get_intro_outro_info( 'intro' );
-		$outro           = VPConn_Media::get_intro_outro_info( 'outro' );
-		$separator       = VPConn_Media::get_intro_outro_info( 'separator' );
-		$log             = self::get_log();
-		$pp_active       = is_plugin_active( 'powerpress/powerpress.php' );
-		$tab             = array_key_exists( $tab, self::get_page_titles() ) ? $tab : 'episodes';
-		$nonce_field     = wp_nonce_field( 'vpconn_settings_action', '_wpnonce', true, false );
+	/**
+	 * Section "titles" of the settings pages. Printed by its settings page and,
+	 * with $ctx = ['next' => URL], as a step of the Guided setup assistant.
+	 */
+	public static function section_titles( ?array $ctx = null ): void {
+		$nonce_field = wp_nonce_field( 'vpconn_settings_action', '_wpnonce', true, false );
 		$title_prefix           = (string) get_option( 'vpconn_title_prefix', '' );
 		$title_include_season   = (bool)   get_option( 'vpconn_title_include_season', false );
 		$episode_numbering_mode = (string) get_option( 'vpconn_episode_numbering_mode', 'enclosure' );
 		$current_season         = (int)    get_option( 'vpconn_current_season', 0 );
-		$post_footer     = (string) get_option( 'vpconn_post_footer', '' );
-		$image_style     = (string) get_option( 'vpconn_image_style', '' );
-		$writing_style   = (string) get_option( 'vpconn_writing_style', '' );
 		$title_template  = (string) get_option( 'vpconn_title_template', '' );
-		$style_ref_id    = (int) get_option( 'vpconn_style_reference_id', 0 );
-		$style_ref_url   = VPConn_API::style_reference_url();
-		$show_chapters   = VPConn_Chapters::show_in_post();
-		// Saved values, or the defaults for this site's music (see VPConn_Media::mix_settings).
-		$mix             = VPConn_Media::mix_settings();
-		$duck_start      = $mix['intro_duck_start'];
-		$duck_vol        = $mix['intro_duck_volume'];
-		$fade_end        = null !== $mix['intro_fade_end'] ? $mix['intro_fade_end'] : '';
-		// Shown as seconds after duck_start, which is easier to understand.
-		$knee_delay      = null !== $mix['intro_knee_time'] ? max( 0, $mix['intro_knee_time'] - $duck_start ) : '';
-		$outro_start     = $mix['outro_fade_start'];
-		$outro_vol       = $mix['outro_duck_volume'];
-
 		?>
-		<div class="wrap">
-			<h1><?php echo esc_html( self::get_page_titles()[ $tab ] ?? '' ); ?></h1>
-
-			<?php if ( ! $pp_active ) : ?>
-				<div class="notice notice-warning inline"><p>
-					<?php esc_html_e( 'PowerPress is not installed or not active. Episodes will be created without podcast data.', 'connector-for-vozcaster' ); ?>
-				</p></div>
-			<?php endif; ?>
-
-			<?php if ( 'episodes' === $tab ) : ?>
-
-			<?php /* ----- Episode titles ----- */ ?>
+			<?php if ( ! $ctx ) : ?>
 			<h2><?php esc_html_e( 'Episode titles', 'connector-for-vozcaster' ); ?></h2>
 			<p class="description">
 				<?php esc_html_e( 'Define the prefix prepended to the number and title of each episode. Can also be changed from VozCaster, with /settings in Telegram.', 'connector-for-vozcaster' ); ?>
 			</p>
 
-			<form method="post" action="">
+			
+			<?php endif; ?>
+<form method="post" action="">
 				<?php echo $nonce_field; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 				<input type="hidden" name="vpconn_action" value="save_title_config">
+					<?php self::next_field( $ctx ); ?>
 				<table class="form-table" role="presentation">
 					<tr>
 						<th scope="row">
@@ -589,20 +628,32 @@ class VPConn_Settings {
 						</td>
 					</tr>
 				</table>
-				<p><button type="submit" class="button button-primary"><?php esc_html_e( 'Save title settings', 'connector-for-vozcaster' ); ?></button></p>
+				<?php self::save_button( __( 'Save title settings', 'connector-for-vozcaster' ), $ctx ); ?>
 			</form>
+		<?php
+	}
 
-			<hr>
-
-			<?php /* ----- Writing style ----- */ ?>
+	/**
+	 * Section "writing" of the settings pages. Printed by its settings page and,
+	 * with $ctx = ['next' => URL], as a step of the Guided setup assistant.
+	 */
+	public static function section_writing( ?array $ctx = null ): void {
+		$nonce_field = wp_nonce_field( 'vpconn_settings_action', '_wpnonce', true, false );
+		$writing_style   = (string) get_option( 'vpconn_writing_style', '' );
+		$show_chapters   = VPConn_Chapters::show_in_post();
+		?>
+			<?php if ( ! $ctx ) : ?>
 			<h2><?php esc_html_e( 'How your podcast writes', 'connector-for-vozcaster' ); ?></h2>
 			<p class="description">
 				<?php esc_html_e( 'A style guide for the AI that writes the title, excerpt, post and chapters: tone, humour, register, words to use or avoid. Without it, the AI copies the tone it hears. You can also change it from VozCaster, with /tono in Telegram.', 'connector-for-vozcaster' ); ?>
 			</p>
 
-			<form method="post" action="">
+			
+			<?php endif; ?>
+<form method="post" action="">
 				<?php echo $nonce_field; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 				<input type="hidden" name="vpconn_action" value="save_writing_style">
+					<?php self::next_field( $ctx ); ?>
 				<table class="form-table" role="presentation">
 					<tr>
 						<th scope="row">
@@ -628,24 +679,38 @@ class VPConn_Settings {
 							</label>
 							<p class="description">
 								<?php esc_html_e( 'With AI, the bot splits each episode into chapters with their times. They always go to the feed (podcast apps show them); this only decides whether the post lists them too.', 'connector-for-vozcaster' ); ?>
+								<?php if ( null !== VPConn_Feed_Scope::current() ) : ?>
+									<strong><?php esc_html_e( 'This option is the same for every podcast of the site.', 'connector-for-vozcaster' ); ?></strong>
+								<?php endif; ?>
 							</p>
 						</td>
 					</tr>
 				</table>
-				<p><button type="submit" class="button button-primary"><?php esc_html_e( 'Save writing style', 'connector-for-vozcaster' ); ?></button></p>
+				<?php self::save_button( __( 'Save writing style', 'connector-for-vozcaster' ), $ctx ); ?>
 			</form>
+		<?php
+	}
 
-			<hr>
-
-			<?php /* ----- Post footer ----- */ ?>
+	/**
+	 * Section "footer" of the settings pages. Printed by its settings page and,
+	 * with $ctx = ['next' => URL], as a step of the Guided setup assistant.
+	 */
+	public static function section_footer( ?array $ctx = null ): void {
+		$nonce_field = wp_nonce_field( 'vpconn_settings_action', '_wpnonce', true, false );
+		$post_footer     = (string) get_option( 'vpconn_post_footer', '' );
+		?>
+			<?php if ( ! $ctx ) : ?>
 			<h2><?php esc_html_e( 'Post footer (signature)', 'connector-for-vozcaster' ); ?></h2>
 			<p class="description">
 				<?php esc_html_e( 'HTML or Gutenberg block markup appended automatically to every post published by VozCaster. You can also edit it from VozCaster, with /firma in Telegram.', 'connector-for-vozcaster' ); ?>
 			</p>
 
-			<form method="post" action="">
+			
+			<?php endif; ?>
+<form method="post" action="">
 				<?php echo $nonce_field; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 				<input type="hidden" name="vpconn_action" value="save_post_footer">
+					<?php self::next_field( $ctx ); ?>
 				<table class="form-table" role="presentation">
 					<tr>
 						<th scope="row">
@@ -664,20 +729,33 @@ class VPConn_Settings {
 						</td>
 					</tr>
 				</table>
-				<p><button type="submit" class="button button-primary"><?php esc_html_e( 'Save footer', 'connector-for-vozcaster' ); ?></button></p>
+				<?php self::save_button( __( 'Save footer', 'connector-for-vozcaster' ), $ctx ); ?>
 			</form>
+		<?php
+	}
 
-			<hr>
-
-			<?php /* ----- Image style ----- */ ?>
+	/**
+	 * Section "image_style" of the settings pages. Printed by its settings page and,
+	 * with $ctx = ['next' => URL], as a step of the Guided setup assistant.
+	 */
+	public static function section_image_style( ?array $ctx = null ): void {
+		$nonce_field = wp_nonce_field( 'vpconn_settings_action', '_wpnonce', true, false );
+		$image_style     = (string) get_option( 'vpconn_image_style', '' );
+		$style_ref_id    = (int) get_option( 'vpconn_style_reference_id', 0 );
+		$style_ref_url   = VPConn_API::style_reference_url();
+		?>
+			<?php if ( ! $ctx ) : ?>
 			<h2><?php esc_html_e( 'Image style', 'connector-for-vozcaster' ); ?></h2>
 			<p class="description">
 				<?php esc_html_e( 'A recurring element for every AI-generated cover of this podcast. You can also change it from VozCaster, with /estilo in Telegram.', 'connector-for-vozcaster' ); ?>
 			</p>
 
-			<form method="post" action="">
+			
+			<?php endif; ?>
+<form method="post" action="">
 				<?php echo $nonce_field; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 				<input type="hidden" name="vpconn_action" value="save_image_style">
+					<?php self::next_field( $ctx ); ?>
 				<table class="form-table" role="presentation">
 					<tr>
 						<th scope="row">
@@ -698,7 +776,7 @@ class VPConn_Settings {
 						</td>
 					</tr>
 				</table>
-				<p><button type="submit" class="button button-primary"><?php esc_html_e( 'Save image style', 'connector-for-vozcaster' ); ?></button></p>
+				<?php self::save_button( __( 'Save image style', 'connector-for-vozcaster' ), $ctx ); ?>
 			</form>
 
 			<h3><?php esc_html_e( 'Style reference image', 'connector-for-vozcaster' ); ?></h3>
@@ -724,17 +802,93 @@ class VPConn_Settings {
 				</p>
 			</form>
 
-			<hr>
+			<h3 id="vpconn-characters"><?php esc_html_e( 'Characters', 'connector-for-vozcaster' ); ?></h3>
+			<p class="description">
+				<?php esc_html_e( 'People (or mascots) who can appear on the covers with their own face: a name and a clear, well-lit photo of the face. For each episode you choose in VozCaster who appears, and the AI decides the scene from the post. Only image models that accept photos use them; the local AI ignores them.', 'connector-for-vozcaster' ); ?>
+			</p>
+			<form method="post" action="" id="vpconn_characters_form">
+				<?php echo $nonce_field; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+				<input type="hidden" name="vpconn_action" value="save_characters">
+				<table class="widefat striped" style="max-width:640px;">
+					<thead>
+						<tr>
+							<th style="width:90px;"><?php esc_html_e( 'Photo', 'connector-for-vozcaster' ); ?></th>
+							<th><?php esc_html_e( 'Name', 'connector-for-vozcaster' ); ?></th>
+							<th style="width:110px;"></th>
+						</tr>
+					</thead>
+					<tbody>
+						<?php
+						$rows = VPConn_Characters::get_all();
+						if ( count( $rows ) < VPConn_Characters::MAX ) {
+							$rows[] = [
+								'id'       => '',
+								'name'     => '',
+								'image_id' => 0,
+							];
+						}
+						foreach ( $rows as $i => $row ) :
+							$is_new  = '' === $row['id'];
+							$img_url = $row['image_id'] ? (string) wp_get_attachment_image_url( $row['image_id'], 'thumbnail' ) : '';
+							?>
+							<tr>
+								<td>
+									<input type="hidden" name="characters[<?php echo (int) $i; ?>][id]" value="<?php echo esc_attr( $row['id'] ); ?>">
+									<input type="hidden" name="characters[<?php echo (int) $i; ?>][image_id]" id="vpconn_face_id_<?php echo (int) $i; ?>" value="<?php echo esc_attr( (string) $row['image_id'] ); ?>">
+									<img id="vpconn_face_img_<?php echo (int) $i; ?>" src="<?php echo esc_url( $img_url ); ?>" alt="" style="width:64px;height:64px;object-fit:cover;border-radius:50%;<?php echo $img_url ? '' : 'display:none;'; ?>">
+									<button type="button" class="button button-small" onclick="vpconnPickFace(<?php echo (int) $i; ?>)">
+										<?php echo esc_html( $img_url ? __( 'Change', 'connector-for-vozcaster' ) : __( 'Choose photo', 'connector-for-vozcaster' ) ); ?>
+									</button>
+								</td>
+								<td>
+									<input type="text" name="characters[<?php echo (int) $i; ?>][name]" value="<?php echo esc_attr( $row['name'] ); ?>" maxlength="<?php echo (int) VPConn_Characters::NAME_MAX; ?>" class="regular-text" placeholder="<?php echo esc_attr( $is_new ? __( 'New character, e.g. Mariano', 'connector-for-vozcaster' ) : '' ); ?>">
+								</td>
+								<td>
+									<?php if ( ! $is_new ) : ?>
+										<label><input type="checkbox" name="characters[<?php echo (int) $i; ?>][remove]" value="1"> <?php esc_html_e( 'Remove', 'connector-for-vozcaster' ); ?></label>
+									<?php endif; ?>
+								</td>
+							</tr>
+						<?php endforeach; ?>
+					</tbody>
+				</table>
+				<p class="description">
+					<?php
+					/* translators: %d: maximum number of characters. */
+					echo esc_html( sprintf( __( 'Up to %d characters. Use the face of a person only with their permission.', 'connector-for-vozcaster' ), VPConn_Characters::MAX ) );
+					?>
+				</p>
+				<p><button type="submit" class="button"><?php esc_html_e( 'Save characters', 'connector-for-vozcaster' ); ?></button></p>
+			</form>
+		<?php
+	}
 
-			<?php /* ----- AI notice and credit ----- */ ?>
+	/**
+	 * Section "ai_notice" of the settings pages. Printed by its settings page and,
+	 * with $ctx = ['next' => URL], as a step of the Guided setup assistant.
+	 */
+	public static function section_ai_notice( ?array $ctx = null ): void {
+		$nonce_field = wp_nonce_field( 'vpconn_settings_action', '_wpnonce', true, false );
+		$notice_enabled  = VPConn_AI_Notice::is_enabled();
+		$notice_text     = VPConn_AI_Notice::get_custom_text();
+		$notice_position = VPConn_AI_Notice::get_position();
+		$credit_enabled  = VPConn_AI_Notice::is_credit_enabled();
+		?>
+			<?php if ( ! $ctx ) : ?>
 			<h2><?php esc_html_e( 'AI content notice', 'connector-for-vozcaster' ); ?></h2>
 			<p class="description">
 				<?php esc_html_e( 'When the bot writes the text of a post with AI, a short notice is shown with it so readers know. It is added when the post is displayed, so changes here apply to every post published from the bot. It can also be hidden on a single post from the editor.', 'connector-for-vozcaster' ); ?>
 			</p>
+			<?php if ( null !== VPConn_Feed_Scope::current() ) : ?>
+			<p class="description"><strong><?php esc_html_e( 'This notice is the same for every podcast of the site.', 'connector-for-vozcaster' ); ?></strong></p>
+			<?php endif; ?>
 
-			<form method="post" action="">
+			
+			<?php endif; ?>
+<form method="post" action="">
 				<?php echo $nonce_field; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 				<input type="hidden" name="vpconn_action" value="save_ai_notice">
+					<?php self::next_field( $ctx ); ?>
 				<table class="form-table" role="presentation">
 					<tr>
 						<th scope="row"><?php esc_html_e( 'Show the AI notice', 'connector-for-vozcaster' ); ?></th>
@@ -776,17 +930,29 @@ class VPConn_Settings {
 						</td>
 					</tr>
 				</table>
-				<p><button type="submit" class="button button-primary"><?php esc_html_e( 'Save notice settings', 'connector-for-vozcaster' ); ?></button></p>
+				<?php self::save_button( __( 'Save notice settings', 'connector-for-vozcaster' ), $ctx ); ?>
 			</form>
+		<?php
+	}
 
-			<?php elseif ( 'audio' === $tab ) : ?>
-
-			<?php /* ----- Intro & Outro ----- */ ?>
+	/**
+	 * Section "audio_files" of the settings pages. Printed by its settings page and,
+	 * with $ctx = ['next' => URL], as a step of the Guided setup assistant.
+	 */
+	public static function section_audio_files( ?array $ctx = null ): void {
+		$nonce_field = wp_nonce_field( 'vpconn_settings_action', '_wpnonce', true, false );
+		$intro           = VPConn_Media::get_intro_outro_info( 'intro' );
+		$outro           = VPConn_Media::get_intro_outro_info( 'outro' );
+		$separator       = VPConn_Media::get_intro_outro_info( 'separator' );
+		?>
+			<?php if ( ! $ctx ) : ?>
 			<h2><?php esc_html_e( 'Intro, outro &amp; separator', 'connector-for-vozcaster' ); ?></h2>
 			<p class="description">
 				<?php esc_html_e( 'Upload your intro, outro and separator audio files here. They can also be uploaded from VozCaster: in the app (Site music and timings) or in the Telegram bot (Intro/Outro menu).', 'connector-for-vozcaster' ); ?>
 			</p>
-			<table class="form-table" role="presentation">
+			
+			<?php endif; ?>
+<table class="form-table" role="presentation">
 				<tr>
 					<th scope="row"><?php esc_html_e( 'Intro', 'connector-for-vozcaster' ); ?></th>
 					<td>
@@ -912,18 +1078,37 @@ class VPConn_Settings {
 					</td>
 				</tr>
 			</table>
+		<?php
+	}
 
-			<hr>
-
-			<?php /* ----- Audio mix settings ----- */ ?>
+	/**
+	 * Section "mix" of the settings pages. Printed by its settings page and,
+	 * with $ctx = ['next' => URL], as a step of the Guided setup assistant.
+	 */
+	public static function section_mix( ?array $ctx = null ): void {
+		$nonce_field = wp_nonce_field( 'vpconn_settings_action', '_wpnonce', true, false );
+		// Saved values, or the defaults for this site's music (see VPConn_Media::mix_settings).
+		$mix             = VPConn_Media::mix_settings();
+		$duck_start      = $mix['intro_duck_start'];
+		$duck_vol        = $mix['intro_duck_volume'];
+		$fade_end        = null !== $mix['intro_fade_end'] ? $mix['intro_fade_end'] : '';
+		// Shown as seconds after duck_start, which is easier to understand.
+		$knee_delay      = null !== $mix['intro_knee_time'] ? max( 0, $mix['intro_knee_time'] - $duck_start ) : '';
+		$outro_start     = $mix['outro_fade_start'];
+		$outro_vol       = $mix['outro_duck_volume'];
+		?>
+			<?php if ( ! $ctx ) : ?>
 			<h2><?php esc_html_e( 'Audio mix settings (intro/outro)', 'connector-for-vozcaster' ); ?></h2>
 			<p class="description">
 				<?php esc_html_e( 'Define how intro and outro music is mixed with the podcast audio. These are the default values and can be changed from VozCaster.', 'connector-for-vozcaster' ); ?>
 			</p>
 
-			<form method="post" action="">
+			
+			<?php endif; ?>
+<form method="post" action="">
 				<?php echo $nonce_field; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 				<input type="hidden" name="vpconn_action" value="save_mix_config">
+					<?php self::next_field( $ctx ); ?>
 				<table class="form-table" role="presentation">
 					<tr>
 						<th scope="row">
@@ -1008,14 +1193,30 @@ class VPConn_Settings {
 						</td>
 					</tr>
 				</table>
-				<p><button type="submit" class="button button-primary"><?php esc_html_e( 'Save mix settings', 'connector-for-vozcaster' ); ?></button></p>
+				<?php self::save_button( __( 'Save mix settings', 'connector-for-vozcaster' ), $ctx ); ?>
 			</form>
+		<?php
+	}
 
-			<?php elseif ( 'access' === $tab ) : ?>
-
-			<?php /* ----- Who can publish, in which podcast ----- */ ?>
+	/**
+	 * Section "access" of the settings pages. Printed by its settings page and,
+	 * with $ctx = ['next' => URL], as a step of the Guided setup assistant.
+	 */
+	public static function section_access( ?array $ctx = null ): void {
+		$nonce_field = wp_nonce_field( 'vpconn_settings_action', '_wpnonce', true, false );
+		$role_names      = wp_roles()->get_names();
+		$connected_ids   = VPConn_Auth::get_connected_user_ids();
+		?>
+			<?php if ( ! $ctx ) : ?>
 			<h2><?php esc_html_e( 'Who can publish, in which podcast', 'connector-for-vozcaster' ); ?></h2>
-			<?php echo VPConn_Access::render( self::get_page_url( 'access' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped inside. ?>
+
+			<?php endif; ?>
+			<?php
+			// Creating a role stays on this page (also as a Guided setup step),
+			// so the new role can be given access in the table right away.
+			VPConn_Roles::render_box( $ctx ? VPConn_Frontend::current_url() : self::get_page_url( 'access' ) );
+			?>
+			<?php echo VPConn_Access::render( $ctx ? $ctx['next'] : self::get_page_url( 'access' ), $ctx ? __( 'Save and continue', 'connector-for-vozcaster' ) : null ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped inside. ?>
 			<p class="description">
 				<?php esc_html_e( 'Tip: the VozCaster blocks (connect, classes, review and access) let your users do all this from a page of your site, without opening wp-admin.', 'connector-for-vozcaster' ); ?>
 			</p>
@@ -1052,7 +1253,15 @@ class VPConn_Settings {
 								<td><?php echo esc_html( $roles_display ); ?></td>
 								<td>
 									<?php if ( VPConn_Auth::is_user_allowed( $wp_user->ID ) ) : ?>
-										<span style="color:#46b450;">&#10004; <?php esc_html_e( 'Connected', 'connector-for-vozcaster' ); ?></span>
+										<span style="color:#46b450;">&#10004; <?php
+										$places = VPConn_Auth::count_tokens( $wp_user->ID );
+										echo esc_html(
+											$places > 1
+												/* translators: %d: number of places (app, Telegram, other phones) the user is connected from. */
+												? sprintf( _n( 'Connected from %d place', 'Connected from %d places', $places, 'connector-for-vozcaster' ), $places )
+												: __( 'Connected', 'connector-for-vozcaster' )
+										);
+										?></span>
 									<?php else : ?>
 										<span style="color:#dc3232;">&#10008; <?php esc_html_e( 'Role not authorized', 'connector-for-vozcaster' ); ?></span>
 									<?php endif; ?>
@@ -1075,6 +1284,129 @@ class VPConn_Settings {
 					</tbody>
 				</table>
 			<?php endif; ?>
+		<?php
+	}
+
+	/**
+	 * Chooser of the podcast whose settings the Episodes and Audio pages show,
+	 * with what applies to it. Only on sites with more than one podcast.
+	 *
+	 * @param string $tab Current page.
+	 */
+	private static function feed_selector( string $tab ): void {
+		$feeds = array_values(
+			array_filter(
+				self::get_powerpress_feeds(),
+				static fn( $f ) => VPConn_Feed_Scope::MAIN !== $f['slug']
+			)
+		);
+		if ( ! $feeds ) {
+			return;
+		}
+		$current = VPConn_Feed_Scope::current();
+		$main    = null;
+		foreach ( self::get_powerpress_feeds() as $f ) {
+			if ( VPConn_Feed_Scope::MAIN === $f['slug'] ) {
+				$main = $f;
+			}
+		}
+		$main_label = $main
+			/* translators: %s: name of the site's main podcast. */
+			? sprintf( __( '%s (main podcast)', 'connector-for-vozcaster' ), $main['name'] )
+			: __( 'All podcasts (default settings)', 'connector-for-vozcaster' );
+		$page       = 'vozcaster-' . $tab;
+		?>
+		<form method="get" action="<?php echo esc_url( admin_url( 'admin.php' ) ); ?>" class="vpconn-feed-selector" style="margin:12px 0;padding:12px 16px;background:#fff;border:1px solid #c3c4c7;border-left:4px solid #2e276b;">
+			<input type="hidden" name="page" value="<?php echo esc_attr( $page ); ?>">
+			<label for="vpconn_feed"><strong><?php esc_html_e( 'Settings of the podcast:', 'connector-for-vozcaster' ); ?></strong></label>
+			<select name="vpconn_feed" id="vpconn_feed" onchange="this.form.submit()">
+				<option value=""<?php selected( null, $current ); ?>><?php echo esc_html( $main_label ); ?></option>
+				<?php foreach ( $feeds as $f ) : ?>
+					<option value="<?php echo esc_attr( $f['slug'] ); ?>"<?php selected( $f['slug'], $current ); ?>><?php echo esc_html( $f['name'] ); ?></option>
+				<?php endforeach; ?>
+			</select>
+			<noscript><button type="submit" class="button"><?php esc_html_e( 'Show', 'connector-for-vozcaster' ); ?></button></noscript>
+			<p class="description" style="margin:8px 0 0;">
+				<?php
+				if ( null === $current ) {
+					esc_html_e( 'These settings are used by every podcast that has no settings of its own.', 'connector-for-vozcaster' );
+				} elseif ( VPConn_Feed_Scope::has_own( $current ) ) {
+					esc_html_e( 'This podcast has settings of its own: what you change here only applies to it. The season is always per podcast.', 'connector-for-vozcaster' );
+				} else {
+					esc_html_e( 'This podcast uses the main podcast settings (shown below). If you save any change here, it gets its own copy and the change only applies to it.', 'connector-for-vozcaster' );
+				}
+				?>
+			</p>
+		</form>
+		<?php if ( null !== $current && VPConn_Feed_Scope::has_own( $current ) ) : ?>
+			<form method="post" action="" style="margin:-4px 0 12px;">
+				<?php wp_nonce_field( 'vpconn_settings_action' ); ?>
+				<input type="hidden" name="vpconn_action" value="use_main_settings">
+				<button type="submit" class="button" onclick="return confirm(<?php echo esc_attr( wp_json_encode( __( 'This podcast will lose its own music, titles, styles and characters and use the main podcast ones. Continue?', 'connector-for-vozcaster' ) ) ); ?>);">
+					<?php esc_html_e( 'Use the main podcast settings again', 'connector-for-vozcaster' ); ?>
+				</button>
+			</form>
+		<?php endif; ?>
+		<?php
+	}
+
+	private function render_page( string $tab ): void {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+
+		$log             = self::get_log();
+		$pp_active       = is_plugin_active( 'powerpress/powerpress.php' );
+		$tab             = array_key_exists( $tab, self::get_page_titles() ) ? $tab : 'episodes';
+		$nonce_field     = wp_nonce_field( 'vpconn_settings_action', '_wpnonce', true, false );
+
+		?>
+		<div class="wrap">
+			<h1><?php echo esc_html( self::get_page_titles()[ $tab ] ?? '' ); ?></h1>
+
+			<?php if ( ! $pp_active ) : ?>
+				<div class="notice notice-warning inline"><p>
+					<?php esc_html_e( 'PowerPress is not installed or not active. Episodes will be created without podcast data.', 'connector-for-vozcaster' ); ?>
+				</p></div>
+			<?php endif; ?>
+
+			<?php
+			if ( in_array( $tab, [ 'episodes', 'audio' ], true ) ) {
+				self::feed_selector( $tab );
+			}
+			?>
+
+			<?php if ( 'episodes' === $tab ) : ?>
+
+			<?php self::section_titles(); ?>
+
+			<hr>
+
+			<?php self::section_writing(); ?>
+
+			<hr>
+
+			<?php self::section_footer(); ?>
+
+			<hr>
+
+			<?php self::section_image_style(); ?>
+
+			<hr>
+
+			<?php self::section_ai_notice(); ?>
+
+			<?php elseif ( 'audio' === $tab ) : ?>
+
+			<?php self::section_audio_files(); ?>
+
+			<hr>
+
+			<?php self::section_mix(); ?>
+
+			<?php elseif ( 'access' === $tab ) : ?>
+
+			<?php self::section_access(); ?>
 
 			<?php else : ?>
 
@@ -1187,12 +1519,164 @@ class VPConn_Settings {
 	 * read `enclosure`.
 	 */
 	public static function enclosure_meta_key( string $feed_slug ): string {
+		$type_feed = self::post_type_feed( $feed_slug );
+		if ( $type_feed ) {
+			return 'podcast' === $type_feed['pp_slug'] ? 'enclosure' : '_' . $type_feed['pp_slug'] . ':enclosure';
+		}
 		$general = get_option( 'powerpress_general', [] );
 		$custom  = is_array( $general ) && is_array( $general['custom_feeds'] ?? null ) ? $general['custom_feeds'] : [];
 		if ( 'podcast' !== $feed_slug && '' !== $feed_slug && isset( $custom[ $feed_slug ] ) ) {
 			return '_' . $feed_slug . ':enclosure';
 		}
 		return 'enclosure';
+	}
+
+
+	/**
+	 * Podcasts that PowerPress keeps in a post type of their own ("Post Type
+	 * Podcasting"): the post type's archive has its own feed, and its
+	 * episodes are entries of that post type, not blog posts.
+	 *
+	 * PowerPress lists them in `powerpress_posttype-podcasting` as
+	 * `{ feed slug: { post type: title } }`, and keeps each feed's settings
+	 * in `powerpress_posttype_{post type}[ feed slug ]`.
+	 *
+	 * VozCaster names each one `{post type}_{feed slug}`, so it never clashes
+	 * with the main feed or a channel that share the feed slug.
+	 *
+	 * @return array<int, array{slug: string, name: string, category_slug: null, post_type: string, pp_slug: string}>
+	 */
+	public static function post_type_feeds(): array {
+		$general = get_option( 'powerpress_general', [] );
+		if ( ! is_array( $general ) || empty( $general['posttype_podcasting'] ) ) {
+			return [];
+		}
+		$map = get_option( 'powerpress_posttype-podcasting', [] );
+		if ( ! is_array( $map ) ) {
+			return [];
+		}
+		$feeds = [];
+		foreach ( $map as $pp_slug => $types ) {
+			$pp_slug = sanitize_key( (string) $pp_slug );
+			if ( '' === $pp_slug || ! is_array( $types ) ) {
+				continue;
+			}
+			foreach ( $types as $post_type => $title ) {
+				$post_type = sanitize_key( (string) $post_type );
+				// Blog posts are covered by the main feed and the channels.
+				if ( '' === $post_type || 'post' === $post_type || ! post_type_exists( $post_type ) ) {
+					continue;
+				}
+				$settings = get_option( 'powerpress_posttype_' . $post_type, [] );
+				$name     = is_array( $settings ) && is_array( $settings[ $pp_slug ] ?? null ) ? (string) ( $settings[ $pp_slug ]['title'] ?? '' ) : '';
+				if ( '' === $name ) {
+					$object = get_post_type_object( $post_type );
+					$name   = is_string( $title ) && '' !== $title && $title !== $pp_slug ? $title : ( $object ? $object->labels->name : $post_type );
+				}
+				$feeds[] = [
+					'slug'          => $post_type . '_' . $pp_slug,
+					'name'          => $name,
+					'category_slug' => null,
+					'post_type'     => $post_type,
+					'pp_slug'       => $pp_slug,
+				];
+			}
+		}
+		return $feeds;
+	}
+
+	/** The post type podcast behind a VozCaster feed slug, or null. */
+	public static function post_type_feed( string $feed_slug ): ?array {
+		if ( '' === $feed_slug ) {
+			return null;
+		}
+		foreach ( self::post_type_feeds() as $feed ) {
+			if ( $feed['slug'] === $feed_slug ) {
+				return $feed;
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Post type a custom channel is limited to, or '' if it takes blog posts.
+	 *
+	 * PowerPress lets a channel be tied to a post type ("Custom Post Type" in
+	 * the channel's settings, stored in `powerpress_feed_{slug}['custom_post_type']`):
+	 * its feed then only lists entries of that type, and the episode box only
+	 * shows up there. This replaces the deprecated "Post Type Podcasting".
+	 */
+	public static function channel_post_type( string $feed_slug ): string {
+		if ( '' === $feed_slug || 'podcast' === $feed_slug ) {
+			return '';
+		}
+		$general = get_option( 'powerpress_general', [] );
+		$custom  = is_array( $general ) && is_array( $general['custom_feeds'] ?? null ) ? $general['custom_feeds'] : [];
+		// With Post Type Podcasting on, PowerPress ignores the channel's post
+		// type when building its feed, so VozCaster does too.
+		if ( ! isset( $custom[ $feed_slug ] ) || ! empty( $general['posttype_podcasting'] ) ) {
+			return '';
+		}
+		$settings  = get_option( 'powerpress_feed_' . $feed_slug, [] );
+		$post_type = is_array( $settings ) ? sanitize_key( (string) ( $settings['custom_post_type'] ?? '' ) ) : '';
+		if ( '' === $post_type || 'post' === $post_type || ! post_type_exists( $post_type ) ) {
+			return '';
+		}
+		return $post_type;
+	}
+
+	/** Post type that holds a podcast's episodes: "post" unless PowerPress keeps it in another type. */
+	public static function feed_post_type( string $feed_slug ): string {
+		$feed = self::post_type_feed( $feed_slug );
+		if ( $feed ) {
+			return $feed['post_type'];
+		}
+		$channel_type = self::channel_post_type( $feed_slug );
+		return '' !== $channel_type ? $channel_type : 'post';
+	}
+
+	/**
+	 * Every post type that can hold VozCaster episodes on this site.
+	 *
+	 * @return string[]
+	 */
+	public static function episode_post_types(): array {
+		$types   = array_merge( [ 'post' ], wp_list_pluck( self::post_type_feeds(), 'post_type' ) );
+		$general = get_option( 'powerpress_general', [] );
+		$custom  = is_array( $general ) && is_array( $general['custom_feeds'] ?? null ) ? $general['custom_feeds'] : [];
+		foreach ( array_keys( $custom ) as $slug ) {
+			$channel_type = self::channel_post_type( (string) $slug );
+			if ( '' !== $channel_type ) {
+				$types[] = $channel_type;
+			}
+		}
+		return array_values( array_unique( $types ) );
+	}
+
+	/**
+	 * A feed's own PowerPress settings: the main feed, a channel, a category
+	 * feed or a post type feed. Empty for an unknown feed.
+	 */
+	public static function feed_settings( string $feed_slug ): array {
+		$type_feed = self::post_type_feed( $feed_slug );
+		if ( $type_feed ) {
+			$all = get_option( 'powerpress_posttype_' . $type_feed['post_type'], [] );
+			return is_array( $all ) && is_array( $all[ $type_feed['pp_slug'] ] ?? null ) ? $all[ $type_feed['pp_slug'] ] : [];
+		}
+		if ( 'podcast' === $feed_slug || '' === $feed_slug ) {
+			$own = get_option( 'powerpress_feed_podcast', [] );
+			return is_array( $own ) && $own ? $own : (array) get_option( 'powerpress_feed', [] );
+		}
+		$own = get_option( 'powerpress_feed_' . $feed_slug, [] );
+		if ( is_array( $own ) && $own ) {
+			return $own;
+		}
+		$cat = get_term_by( 'slug', $feed_slug, 'category' );
+		if ( $cat ) {
+			$own = get_option( 'powerpress_cat_feed_' . $cat->term_id, [] );
+			return is_array( $own ) ? $own : [];
+		}
+		return [];
 	}
 
 	/**
@@ -1320,6 +1804,16 @@ class VPConn_Settings {
 				];
 				$added_slugs[] = $slug;
 			}
+		}
+
+		// Podcasts kept in a post type of their own.
+		foreach ( self::post_type_feeds() as $type_feed ) {
+			if ( in_array( $type_feed['slug'], $added_slugs, true ) ) {
+				continue;
+			}
+			$feeds[]         = $type_feed;
+			$added_slugs[]   = $type_feed['slug'];
+			$has_named_feeds = true;
 		}
 
 		// If the site uses only category-based feeds (no named custom feeds),

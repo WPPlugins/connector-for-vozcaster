@@ -1,10 +1,10 @@
 === Connector for VozCaster ===
-Contributors: materron
+Contributors: materron, wajari
 Tags: podcast, powerpress, podcast production, transcription, audio
 Requires at least: 6.3
 Tested up to: 7.1
 Requires PHP: 8.0
-Stable tag: 1.16.0
+Stable tag: 1.23.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -23,7 +23,7 @@ Recording an episode takes minutes. Producing it takes hours: cleaning the audio
 * **The sound**: trims silences, removes noise, levels the voice and mixes your intro and outro, with the music fading under the voice. The same, every time.
 * **Several audios, one episode**: record an interview or a show in parts and VozCaster joins them, with an optional separator sound between them.
 * **The words** (Pro): transcribes what you said and writes a title, an excerpt, a full article and the chapters with their times, in the language you speak and in your podcast's own voice if you describe it.
-* **The cover** (Pro): generates a featured image from what the episode is about, with the element you choose for your show and the style of a reference image, if you set them.
+* **The cover** (Pro): generates a featured image from what the episode is about, with the element you choose for your show, the style of a reference image and the people of your show with their own faces, if you set them.
 * **The publishing**: uploads the audio, creates the post with PowerPress, numbers the episode and the season, and sets the featured image and the Apple Podcasts artwork. Draft or live: you decide.
 * **The platforms**: checks that your feed has everything Spotify, Apple Podcasts and the rest ask for, and walks you through submitting it to each one.
 * **Blog posts too** (Pro): dictate or jot down an idea and get a written post, without audio.
@@ -53,9 +53,9 @@ Can't see the player? [Watch it on YouTube](https://www.youtube.com/watch?v=Wexf
 = What the plugin adds to WordPress =
 
 * A **VozCaster** menu with **Connect in the app** and **Connect in Telegram** buttons for each podcast: no address to type, no second login.
-* **Per-podcast settings**: title prefix or a title pattern with placeholders (E{episode}S{season} ({title})), season, how your podcast writes (a style guide for the AI), intro, outro and separator sound with their mixing times, post signature, a fixed element and a style reference image for the covers, and category mapping.
-* **Chapters**: listed at the end of the post and added to the feed as <podcast:chapters>, so podcast apps show them.
-* **Several podcasts on the same site**, with PowerPress custom channels or category podcasting.
+* **Per-podcast settings**: title prefix or a title pattern with placeholders (E{episode}S{season} ({title})), season, how your podcast writes (a style guide for the AI), intro, outro and separator sound with their mixing times, post signature, a fixed element, a style reference image and characters (name and face photo) for the covers, and category mapping.
+* **Chapters**: listed at the end of the post and added to the feed as `<podcast:chapters>`, so podcast apps show them.
+* **Several podcasts on the same site**, with PowerPress custom channels or category podcasting, each with its own music, titles, season, styles and characters if you want.
 * **Who publishes where**: a table of roles × podcasts where each cell is "publishes", "with review" or no access, so a school's English teachers publish only in the English podcast and the general one, and its students send theirs for review.
 * **Classes**: groups inside a podcast (B1.1, "Mila's students"…), created by the teachers themselves, each with its own page, its own feed and the teachers who review it. Their episodes are published in the podcast as usual; at the end of the year a class is archived, never deleted.
 * **Review**: what is sent for review reaches the teachers of its class, by email and in VozCaster. They listen to it and publish it, or return it to its author with a comment.
@@ -73,12 +73,12 @@ The paid **Pro** and **Studio** plans add the AI part: automatic transcription (
 
 = Languages =
 
-The VozCaster app and bot speak Spanish and English. The episode text is written in the language you record in: the transcription detects it automatically.
+The VozCaster app and bot menus are in Spanish and English. Your episodes can be in almost any language: the transcription detects the language you speak (Spanish, English, French, Japanese, Swedish…) and the title, excerpt and post are written in it.
 
 = How it works =
 
-1. Install and activate PowerPress and this plugin on your WordPress site.
-2. Open the new **VozCaster** menu in wp-admin and press **Connect in the app** (or **Connect in Telegram**).
+1. Install and activate this plugin: the **Getting started** guide (VozCaster → Assistants) opens by itself and sets up PowerPress, your podcast data and the connection step by step.
+2. Or do it by hand: install and activate PowerPress, open the new **VozCaster** menu in wp-admin and press **Connect in the app** (or **Connect in Telegram**).
 3. Record, or upload an audio. VozCaster produces it and the episode appears on your site, ready to review or publish.
 
 If your site's address cannot be passed on automatically (for example, WordPress installed in a subfolder), the same page tells you to send `/conectar` to the bot and paste the address instead.
@@ -94,13 +94,25 @@ If your site's address cannot be passed on automatically (for example, WordPress
 1. Upload the `connector-for-vozcaster` folder to `/wp-content/plugins/`, or install via **Plugins → Add New → Upload Plugin**.
 2. Activate the plugin through the **Plugins** menu in WordPress.
 3. Open the **VozCaster** menu and press **Connect in the app** or **Connect in Telegram**, then confirm.
-4. Optional: administrators find the settings in the same menu — **Episodes** (titles, signature, image style, AI notice), **Audio** (intro/outro), **Access** (roles and connected users) and **History**.
+4. Optional: administrators find the settings in the same menu — **Episodes** (titles, signature, image style, AI notice), **Audio** (intro/outro), **Access** (roles and connected users; you can also create roles here, without another plugin) and **History**.
 
 == Frequently Asked Questions ==
+
+= Can my face appear on the covers? =
+
+Yes. In VozCaster → Episodes → Characters, add each person with a name and a clear, well-lit photo of their face. Then, for each episode, mark in the bot or the app who appears on the cover ("me alone", "me with Mariano"…), and the AI draws them in a scene taken from the post. Your choice is kept for the next episodes. Use someone's face only with their permission. The photos are sent to the image AI only when a cover is generated, and the local AI does not use them.
+
+= My site has several podcasts. Can each one have its own intro, outro and settings? =
+
+Yes. In VozCaster → Episodes and VozCaster → Audio, choose the podcast at the top. A podcast uses the main podcast's settings until you change something for it: then it gets its own copy, and only that podcast changes. The same happens when you change the music or the settings from VozCaster while that podcast is the active one. Each podcast always keeps its own season. The AI notice is the same for the whole site.
 
 = Does it work with PowerPress? =
 
 Yes. PowerPress is a hard requirement — the plugin uses PowerPress to register episode metadata, enclosures, season and episode numbers.
+
+= Can my episodes live outside the blog, in a post type of their own? =
+
+Yes. Register the post type (for example "podcast", with its own /podcast/ URLs) with your theme, a few lines of code or a plugin such as Custom Post Type UI. Then create a PowerPress channel and, in its settings, limit it to that post type ("Custom Post Type"). That podcast then shows up in VozCaster like any other: its episodes are created in that post type, in the channel's feed, and never appear in the blog. Podcasts set up with PowerPress's older Post Type Podcasting keep working too.
 
 = My hosting blocks VozCaster ("checking your browser"). Does it still work? =
 
@@ -118,7 +130,7 @@ Permanently, only in your own WordPress media library. VozCaster processes the a
 
 Your **audio is never sent to a third-party AI service**. Transcription runs on a local Whisper model on VozCaster's server, so the audio file itself stays on that server (and on Telegram, if you record there).
 
-To draft the episode **title, description and content**, VozCaster sends the transcribed *text* to Anthropic's Claude API. If you ask it to generate a cover image, the *image prompt* is sent to OpenAI's image API. These providers receive text only, and only when you request content or image generation. See the "External Services" section below for the providers and their privacy policies.
+To draft the episode **title, description and content**, VozCaster sends the transcribed *text* to Anthropic's Claude API. If you ask it to generate a cover image, the *image prompt* (the episode's post), and the style reference image and the face photos of the characters on that cover if you set them, are sent to Google's Gemini API, or to OpenAI's image API if Gemini is not available. Nothing is sent unless you request content or image generation, and your audio is never sent. See the "External Services" section below for the providers and their privacy policies.
 
 = Do I need Telegram? =
 
@@ -138,7 +150,7 @@ Until you save the table in **VozCaster → Access**, every role that can publis
 
 = Can people publish without access to wp-admin, for example the teachers of a school? =
 
-Yes. Create a role for them (for example "English teachers", a copy of Subscriber made with any role editor plugin) and give it access in **VozCaster → Access**. Then add the VozCaster blocks to a page: once logged in, each person sees there the buttons to connect, the episodes waiting for their review and their classes, and never needs to open wp-admin. Avoid giving access to the whole Subscriber role if anyone can register on your site.
+Yes. Create a role for them (for example "English teachers", created in **VozCaster → Access** with no other plugin) and give it access in **VozCaster → Access**. Then add the VozCaster blocks to a page: once logged in, each person sees there the buttons to connect, the episodes waiting for their review and their classes, and never needs to open wp-admin. Avoid giving access to the whole Subscriber role if anyone can register on your site.
 
 = Can I review episodes before they go live? =
 
@@ -166,7 +178,7 @@ Not unless you ask it to. There is an optional "Published with VozCaster" credit
 
 = How do I get support? =
 
-For documentation, see the [VozCaster manual](https://vozcaster.com/manual). For issues or questions, email info@vozcaster.com.
+For documentation, see the [VozCaster manual](https://vozcaster.com/manual). For issues or questions, email info@potencia.pro.
 
 == External Services ==
 
@@ -194,10 +206,10 @@ The following data is transmitted:
 4. **From the bot's server to Apple's public catalogue**
    - When you open the distribution list in the bot, it searches the public iTunes Search API for your podcast title to check whether your feed is already on Apple Podcasts. Only the podcast title is sent; the plugin itself makes no such request. Apple's privacy policy: https://www.apple.com/legal/privacy/
 
-5. **From the bot's server to AI providers (text only)**
+5. **From the bot's server to AI providers**
    - To draft the episode title, description and content, the bot sends the transcribed *text* of your recording to **Anthropic (Claude)**.
-   - If you request a cover image, the bot sends a *text prompt* to **OpenAI** to generate the image.
-   - Only text is sent, and only when content or image generation is requested. Your audio file is **never** transmitted to these providers.
+   - If you request a cover image, the bot sends a *text prompt* (the episode's post) to **Google (Gemini)** to generate the image, or to **OpenAI** if Gemini is not available. If you set them in VozCaster → Episodes, it also sends the style reference image and the face photos of the characters you chose for that cover.
+   - Data is sent only when content or image generation is requested. Your audio file is **never** transmitted to these providers.
 
 6. **From your WordPress site to the VozCaster service (only for sites whose hosting blocks VozCaster)**
    - When the service cannot reach your site, it keeps the episode (audio, cover, transcript, title and text) or the settings change and sends the user a single-use link to your site. When the user opens that link and confirms, your site downloads those files and data from https://app.vozcaster.com, publishes them through this plugin's own endpoints, reports the result to the service, and sends it an updated copy of the settings listed above (and the intro/outro files if they changed).
@@ -216,6 +228,9 @@ Service URLs and policies:
 * Anthropic (Claude, AI text generation): https://www.anthropic.com
 * Anthropic privacy policy: https://www.anthropic.com/legal/privacy
 * Anthropic terms of service: https://www.anthropic.com/legal/consumer-terms
+* Google Gemini API (AI image generation): https://ai.google.dev
+* Google privacy policy: https://policies.google.com/privacy
+* Gemini API terms of service: https://ai.google.dev/gemini-api/terms
 * OpenAI (AI image generation): https://openai.com
 * OpenAI privacy policy: https://openai.com/policies/privacy-policy
 * OpenAI terms of service: https://openai.com/policies/terms-of-use
@@ -234,17 +249,58 @@ Service URLs and policies:
 
 == Changelog ==
 
+= 1.23.0 =
+* New: settings per podcast. On sites with several podcasts, each one can have its own intro, outro and separator sound, mixing times, title pattern, writing style, cover style, reference image and characters. Choose the podcast at the top of VozCaster → Episodes and VozCaster → Audio. Podcasts you don't change keep using the main podcast's settings.
+* Fix: the season was shared by all the podcasts of a site, so a new podcast could start in another one's season. Now each podcast has its own.
+
+= 1.22.0 =
+* New: cover characters. Add the people of your show (or a mascot) with a name and a photo of the face in VozCaster → Episodes, and choose in VozCaster, episode by episode, who appears on the AI cover. The AI keeps their likeness and chooses the scene from the post. Up to 6 characters.
+
+= 1.21.0 =
+* New: users can see where they are connected (Telegram, the app…), when each connection was made and last used, and disconnect any of them, or all at once, from VozCaster → Connect or the connect block. Useful after losing a phone, without asking the administrator.
+
+= 1.20.0 =
+* New: a user can be connected from several places at once, for example the VozCaster app and Telegram, or two phones. Each one has its own connection, and connecting again from one of them no longer disconnects the others. Up to 5 connections per user; Revoke still removes them all.
+* Security: Revoke now also cancels connections that were registered while the hosting blocked VozCaster and had not been used yet.
+
+= 1.19.2 =
+* New: PowerPress channels limited to a post type ("Custom Post Type" in the channel settings) work with VozCaster. Episodes are created in that post type, so they show up in the channel's feed. This is the setup PowerPress supports now that Post Type Podcasting is deprecated. Thanks to Wajari Velásquez.
+
+= 1.19.1 =
+* Security: hardened the "sign in to WordPress" connection used by the VozCaster bot and app. Connecting now asks you to confirm on a page of your site, only the bot or app that started the connection can receive it, and the VozCaster token only works with VozCaster's own routes. Please update. Thanks to Ryan Fabella for the responsible disclosure through WPScan.
+
+= 1.19.0 =
+* New: podcasts that PowerPress keeps in a post type of their own (Post Type Podcasting) work with VozCaster. Episodes are created in that post type, so they get its URLs and its own feed and stay out of the blog. Numbering, the podcast details, review, chapters and the AI notice work there too.
+
+= 1.18.0 =
+* New: create roles for your users from **VozCaster → Access**, without another plugin. A new role has only the permissions of Subscriber; give it access to each podcast in the table. Roles can be deleted when no user has them.
+* New: assign those roles to users as additional roles (Users → Edit user → VozCaster roles), so a teacher can belong to two podcasts.
+* Fix: the plugin could not be activated on PHP 8.0 and 8.1 ("Cannot use 'true' as class name"); 1.17.0 used a return type that needs PHP 8.2.
+
+= 1.17.2 =
+* Fix: an episode published from VozCaster now goes live only once its category, cover and audio are in place. Cache plugins that purge on publishing (FlyingPress, for one, only purges on an update) did not refresh the home and category pages, so the new episode did not show there until the cache expired.
+* Readme: episodes can be in almost any language (only the app and bot menus are limited to Spanish and English), and the support email is now info@potencia.pro.
+
+= 1.17.1 =
+* Fix: the Spanish (es_ES) translation shipped with the plugin now covers the Assistants and follows the WordPress.org Spanish glossary ("entrada", "sitio", "Acceder", "perfil").
+* Fix: the readme showed "added to the feed as ," because the `<podcast:chapters>` and `<podcast:transcript>` tags were stripped.
+
+= 1.17.0 =
+* New: VozCaster → Assistants, with a "Getting started" guide (it opens by itself the first time you activate the plugin). It installs PowerPress if needed, fills in your podcast data for Apple Podcasts and Spotify (with a button that suggests values from your site, including a default cover), connects your account with Telegram or the app, and tells you when it is time to send the podcast to the platforms.
+* New: "Guided setup" in VozCaster → Assistants: every setting explained step by step (your podcast with extra feed fields, episode titles, writing style, post footer, cover images, AI notice, intro/outro and mix, who can publish, groups and reviewers, connection and platforms), with an index to jump to any step and the option to resume where you left.
+* New: a notice when your first episode is published, pointing to VozCaster → Distribute.
+
 = 1.16.0 =
 * New: "How your podcast writes" in VozCaster → Episodes. A style guide (tone, humour, register) that the AI follows for the title, excerpt, post and chapters. Also from the bot with /tono and from the app.
 * New: title pattern with placeholders ({title}, {season}, {episode}, {number}), for podcasts whose titles don't fit the prefix, e.g. «E11S18 ({title})». Also with /titulo.
-* New: chapters. With AI, the bot splits each episode into chapters with their times. They are listed at the end of the post (can be turned off), saved as a chapters file and added to the feed as <podcast:chapters>.
+* New: chapters. With AI, the bot splits each episode into chapters with their times. They are listed at the end of the post (can be turned off), saved as a chapters file and added to the feed as `<podcast:chapters>`.
 * New: style reference image for AI covers: the covers take its style, never its subject. Chosen from the media library or sent from the bot (/referencia) or the app.
 
 = 1.15.3 =
 * Fix: VozCaster → Distribute and VozCaster → Access show the same podcasts as Connect, so a podcast the site hides (for example an empty main feed when every podcast lives in its own channel) no longer appears there.
 
 = 1.15.2 =
-* Fix: the episode transcript (.vtt) now reaches the podcast feed as <podcast:transcript>, in the podcast's language. It was saved where PowerPress does not read it.
+* Fix: the episode transcript (.vtt) now reaches the podcast feed as `<podcast:transcript>`, in the podcast's language. It was saved where PowerPress does not read it.
 
 = 1.15.1 =
 * Fix: episodes sent to a PowerPress custom channel went to the main podcast feed instead of the channel's own feed. They now land in their channel, and episode numbers count the channel's episodes.

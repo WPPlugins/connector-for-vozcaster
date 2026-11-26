@@ -3,7 +3,7 @@
  * Plugin Name: Connector for VozCaster
  * Plugin URI:  https://vozcaster.com
  * Description: You talk, VozCaster does the rest: it produces your podcast episodes and publishes them here with PowerPress, from the VozCaster app or Telegram.
- * Version:     1.16.0
+ * Version:     1.23.0
  * Requires at least: 6.3
  * Requires PHP: 8.0
  * Author:      Miguel Ángel Terrón Bote
@@ -18,23 +18,28 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'VPCONN_VERSION', '1.16.0' );
+define( 'VPCONN_VERSION', '1.23.0' );
 define( 'VPCONN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'VPCONN_URL', plugin_dir_url( __FILE__ ) );
 define( 'VPCONN_BASENAME', plugin_basename( __FILE__ ) );
 
 require_once VPCONN_DIR . 'includes/class-auth.php';
 require_once VPCONN_DIR . 'includes/class-media.php';
+require_once VPCONN_DIR . 'includes/class-feed-scope.php';
 require_once VPCONN_DIR . 'includes/class-api.php';
 require_once VPCONN_DIR . 'includes/class-settings.php';
 require_once VPCONN_DIR . 'includes/class-ai-notice.php';
 require_once VPCONN_DIR . 'includes/class-chapters.php';
+require_once VPCONN_DIR . 'includes/class-characters.php';
 require_once VPCONN_DIR . 'includes/class-pairing.php';
 require_once VPCONN_DIR . 'includes/class-podcast-info.php';
 require_once VPCONN_DIR . 'includes/class-distribution.php';
+require_once VPCONN_DIR . 'includes/class-assistant.php';
+require_once VPCONN_DIR . 'includes/class-guided-setup.php';
 require_once VPCONN_DIR . 'includes/class-review.php';
 require_once VPCONN_DIR . 'includes/class-relay.php';
 require_once VPCONN_DIR . 'includes/class-access.php';
+require_once VPCONN_DIR . 'includes/class-roles.php';
 require_once VPCONN_DIR . 'includes/class-classes.php';
 require_once VPCONN_DIR . 'includes/class-frontend.php';
 
@@ -43,6 +48,8 @@ register_deactivation_hook( __FILE__, 'vpconn_deactivate' );
 
 function vpconn_activate(): void {
 	VPConn_Settings::create_log_option();
+	// Open the Getting started assistant once, on the first screen after activation.
+	VPConn_Assistant::flag_activation();
 }
 
 function vpconn_deactivate(): void {
@@ -111,12 +118,15 @@ function vpconn_init(): void {
 	$pairing  = new VPConn_Pairing();
 	$podcast  = new VPConn_Podcast_Info();
 	$distrib  = new VPConn_Distribution();
+	$assistant = new VPConn_Assistant();
 	$relay    = new VPConn_Relay();
 	$access   = new VPConn_Access();
+	$roles    = new VPConn_Roles();
 	$classes  = new VPConn_Classes();
 	$review   = new VPConn_Review();
 	$frontend = new VPConn_Frontend();
 
+	VPConn_Feed_Scope::register_hooks();
 	$auth->register_hooks();
 	$api->register_hooks();
 	$settings->register_hooks();
@@ -125,8 +135,10 @@ function vpconn_init(): void {
 	$pairing->register_hooks();
 	$podcast->register_hooks();
 	$distrib->register_hooks();
+	$assistant->register_hooks();
 	$relay->register_hooks();
 	$access->register_hooks();
+	$roles->register_hooks();
 	$classes->register_hooks();
 	$review->register_hooks();
 	$frontend->register_hooks();

@@ -32,6 +32,10 @@ class VPConn_Podcast_Info {
 		'category'    => 'apple_cat_1',
 		'explicit'    => 'itunes_explicit',
 		'artwork'     => 'itunes_image',
+		// Extra PowerPress feed settings (same keys as its own feed screen).
+		'copyright'   => 'copyright',
+		'type'        => 'itunes_type',
+		'website'     => 'url',
 	];
 
 	// Apple Podcasts artwork requirements.
@@ -95,6 +99,11 @@ class VPConn_Podcast_Info {
 	 * Mirrors the order of VPConn_Settings::get_powerpress_feeds().
 	 */
 	private static function option_name( string $slug ): ?string {
+		$type_feed = VPConn_Settings::post_type_feed( $slug );
+		if ( $type_feed ) {
+			// One option per post type, holding every feed of that type.
+			return 'powerpress_posttype_' . $type_feed['post_type'];
+		}
 		if ( 'podcast' === $slug ) {
 			return false !== get_option( 'powerpress_feed_podcast', false ) ? 'powerpress_feed_podcast' : 'powerpress_feed';
 		}
@@ -113,6 +122,10 @@ class VPConn_Podcast_Info {
 
 	/** Public URL of a feed. */
 	private static function feed_url( string $slug, string $option ): string {
+		$type_feed = VPConn_Settings::post_type_feed( $slug );
+		if ( $type_feed ) {
+			return (string) get_post_type_archive_feed_link( $type_feed['post_type'], $type_feed['pp_slug'] );
+		}
 		if ( str_starts_with( $option, 'powerpress_cat_feed_' ) ) {
 			return get_category_feed_link( (int) substr( $option, strlen( 'powerpress_cat_feed_' ) ) );
 		}
@@ -129,7 +142,7 @@ class VPConn_Podcast_Info {
 	}
 
 	/** @return array<string, string> Language code => name, as PowerPress accepts them. */
-	private static function languages(): array {
+	public static function languages(): array {
 		return function_exists( 'powerpress_languages' ) ? (array) powerpress_languages() : [];
 	}
 
@@ -143,7 +156,7 @@ class VPConn_Podcast_Info {
 		if ( null === $option ) {
 			return new WP_Error( 'vpconn_unknown_feed', 'Unknown feed.', [ 'status' => 404 ] );
 		}
-		$own   = (array) get_option( $option, [] );
+		$own   = self::own_settings( $slug, $option );
 		$base  = 'powerpress_feed' === $option ? $own : (array) get_option( 'powerpress_feed', [] );
 		$data  = [];
 		$inher = [];
@@ -205,13 +218,25 @@ class VPConn_Podcast_Info {
 		return $info;
 	}
 
+	/** A feed's own settings, without what it inherits from the main feed. */
+	private static function own_settings( string $slug, string $option ): array {
+		$type_feed = VPConn_Settings::post_type_feed( $slug );
+		if ( $type_feed ) {
+			$all = get_option( $option, [] );
+			return is_array( $all ) && is_array( $all[ $type_feed['pp_slug'] ] ?? null ) ? $all[ $type_feed['pp_slug'] ] : [];
+		}
+		return (array) get_option( $option, [] );
+	}
+
 	/** Published posts carrying an enclosure for this feed. */
 	private static function count_episodes( string $slug, string $option ): int {
-		$count = function ( array $extra ): int {
+		$type_feed = VPConn_Settings::post_type_feed( $slug );
+		$post_type = VPConn_Settings::feed_post_type( $slug );
+		$count     = function ( array $extra ) use ( $post_type ): int {
 			$query = new WP_Query(
 				array_merge(
 					[
-						'post_type'      => 'post',
+						'post_type'      => $post_type,
 						'post_status'    => 'publish',
 						'posts_per_page' => 1,
 						'fields'         => 'ids',
@@ -221,6 +246,10 @@ class VPConn_Podcast_Info {
 			);
 			return (int) $query->found_posts;
 		};
+		if ( $type_feed ) {
+			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- One count per request, on demand.
+			return $count( [ 'meta_key' => VPConn_Settings::enclosure_meta_key( $slug ) ] );
+		}
 		// phpcs:disable WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- One count per request, on demand.
 		if ( str_starts_with( $option, 'powerpress_cat_feed_' ) ) {
 			return $count( [ 'meta_key' => 'enclosure', 'cat' => (int) substr( $option, strlen( 'powerpress_cat_feed_' ) ) ] );
@@ -275,26 +304,49 @@ class VPConn_Podcast_Info {
 	// -------------------------------------------------------------------------
 
 	public function update_info( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$params = $request->get_params();
+		$values = [];
+		foreach ( [ 'title', 'description', 'author', 'email', 'language', 'category', 'explicit', 'artwork_id' ] as $field ) {
+			if ( array_key_exists( $field, $params ) ) {
+				$values[ $field ] = $request->get_param( $field );
+			}
+		}
+		$saved = self::save_fields( (string) $request->get_param( 'feed' ), $values );
+		if ( is_wp_error( $saved ) ) {
+			return $saved;
+		}
+		return $this->get_info( $request );
+	}
+
+	/**
+	 * Validates and stores show data into a feed's PowerPress settings. Only the
+	 * keys present in $values are touched. Shared by the REST endpoint and the
+	 * Getting started assistant.
+	 *
+	 * @param string $slug   Feed slug.
+	 * @param array  $values Any of title, description, author, email, language,
+	 *                       category, explicit (bool), artwork_id (int), copyright,
+	 *                       type (episodic|serial) and website.
+	 */
+	public static function save_fields( string $slug, array $values ): bool|WP_Error {
 		if ( ! function_exists( 'powerpress_apple_categories' ) ) {
 			return new WP_Error( 'vpconn_no_powerpress', 'PowerPress is not active.', [ 'status' => 409 ] );
 		}
-		$slug   = (string) $request->get_param( 'feed' );
 		$option = self::option_name( $slug );
 		if ( null === $option ) {
 			return new WP_Error( 'vpconn_unknown_feed', 'Unknown feed.', [ 'status' => 404 ] );
 		}
 
-		$params  = $request->get_params();
 		$changes = [];
 
 		foreach ( [ 'title', 'description', 'author' ] as $field ) {
-			if ( array_key_exists( $field, $params ) ) {
-				$changes[ self::FIELDS[ $field ] ] = trim( (string) $request->get_param( $field ) );
+			if ( array_key_exists( $field, $values ) ) {
+				$changes[ self::FIELDS[ $field ] ] = trim( (string) $values[ $field ] );
 			}
 		}
 
-		if ( array_key_exists( 'email', $params ) ) {
-			$email = trim( (string) $request->get_param( 'email' ) );
+		if ( array_key_exists( 'email', $values ) ) {
+			$email = trim( (string) $values['email'] );
 			if ( '' !== $email && ! is_email( $email ) ) {
 				return new WP_Error( 'vpconn_invalid_email', 'Invalid email address.', [ 'status' => 400 ] );
 			}
@@ -303,29 +355,49 @@ class VPConn_Podcast_Info {
 			$changes['pp_enable_email'] = '1';
 		}
 
-		if ( array_key_exists( 'language', $params ) ) {
-			$lang = (string) $request->get_param( 'language' );
+		if ( array_key_exists( 'language', $values ) ) {
+			$lang = (string) $values['language'];
 			if ( '' !== $lang && ! array_key_exists( $lang, self::languages() ) ) {
 				return new WP_Error( 'vpconn_invalid_language', 'Unknown language code.', [ 'status' => 400 ] );
 			}
 			$changes['rss_language'] = $lang;
 		}
 
-		if ( array_key_exists( 'category', $params ) ) {
-			$cat = (string) $request->get_param( 'category' );
+		if ( array_key_exists( 'category', $values ) ) {
+			$cat = (string) $values['category'];
 			if ( '' !== $cat && ! array_key_exists( $cat, self::apple_categories() ) ) {
 				return new WP_Error( 'vpconn_invalid_category', 'Unknown Apple Podcasts category.', [ 'status' => 400 ] );
 			}
 			$changes['apple_cat_1'] = $cat;
 		}
 
-		if ( array_key_exists( 'explicit', $params ) ) {
-			// PowerPress: 1 = explicit, 2 = clean.
-			$changes['itunes_explicit'] = $request->get_param( 'explicit' ) ? '1' : '2';
+		if ( array_key_exists( 'copyright', $values ) ) {
+			$changes['copyright'] = sanitize_text_field( (string) $values['copyright'] );
 		}
 
-		if ( array_key_exists( 'artwork_id', $params ) ) {
-			$id   = (int) $request->get_param( 'artwork_id' );
+		if ( array_key_exists( 'type', $values ) ) {
+			$type = (string) $values['type'];
+			if ( ! in_array( $type, [ '', 'episodic', 'serial' ], true ) ) {
+				return new WP_Error( 'vpconn_invalid_type', 'Unknown podcast type.', [ 'status' => 400 ] );
+			}
+			$changes['itunes_type'] = $type;
+		}
+
+		if ( array_key_exists( 'website', $values ) ) {
+			$website = trim( (string) $values['website'] );
+			if ( '' !== $website && ! wp_http_validate_url( $website ) ) {
+				return new WP_Error( 'vpconn_invalid_website', 'Invalid website address.', [ 'status' => 400 ] );
+			}
+			$changes['url'] = esc_url_raw( $website );
+		}
+
+		if ( array_key_exists( 'explicit', $values ) ) {
+			// PowerPress: 1 = explicit, 2 = clean.
+			$changes['itunes_explicit'] = $values['explicit'] ? '1' : '2';
+		}
+
+		if ( array_key_exists( 'artwork_id', $values ) ) {
+			$id   = (int) $values['artwork_id'];
 			$meta = wp_get_attachment_metadata( $id );
 			if ( ! wp_attachment_is_image( $id ) || empty( $meta['width'] ) ) {
 				return new WP_Error( 'vpconn_invalid_artwork', 'Not an image in the media library.', [ 'status' => 400 ] );
@@ -354,10 +426,17 @@ class VPConn_Podcast_Info {
 		}
 
 		if ( $changes ) {
-			$settings = (array) get_option( $option, [] );
-			update_option( $option, array_merge( $settings, $changes ) );
+			$type_feed = VPConn_Settings::post_type_feed( $slug );
+			if ( $type_feed ) {
+				$all = (array) get_option( $option, [] );
+				$all[ $type_feed['pp_slug'] ] = array_merge( self::own_settings( $slug, $option ), $changes );
+				update_option( $option, $all );
+			} else {
+				$settings = (array) get_option( $option, [] );
+				update_option( $option, array_merge( $settings, $changes ) );
+			}
 		}
 
-		return $this->get_info( $request );
+		return true;
 	}
 }
